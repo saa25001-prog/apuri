@@ -1,0 +1,1118 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>スピードクリック・チャレンジ | Firebase ランキング</title>
+    <!-- Tailwind CSS の読み込み -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts (Inter & Noto Sans JP) -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&family=Noto+Sans+JP:wght@400;700;900&display=swap" rel="stylesheet">
+    <!-- Font Awesome (アイコン用) -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Tone.js (効果音生成用 - 外部音声ファイル不要) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* 野菜ターゲットのアニメーション */
+        @keyframes popIn {
+            0% { transform: scale(0) rotate(-20deg); opacity: 0; }
+            70% { transform: scale(1.15) rotate(5deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+        .veggie-target {
+            position: absolute;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 9999px;
+            cursor: pointer;
+            animation: popIn 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+            transition: transform 0.08s ease;
+            touch-action: manipulation;
+        }
+        .veggie-target:active {
+            transform: scale(0.85);
+        }
+
+        /* クリック時の得点ポップアップエフェクト */
+        @keyframes floatUp {
+            0% {
+                opacity: 1;
+                transform: translate(-50%, -50%) scale(0.8);
+            }
+            100% {
+                opacity: 0;
+                transform: translate(-50%, -160%) scale(1.3);
+            }
+        }
+        .floating-plus {
+            position: absolute;
+            pointer-events: none;
+            animation: floatUp 0.65s ease-out forwards;
+            font-weight: 900;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.35);
+            z-index: 30;
+        }
+
+        /* カスタムスクロールバー */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 8px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 min-h-screen text-slate-800 flex flex-col">
+
+    <!-- カスタム通知トースト (alertの代わり) -->
+    <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+    <!-- ヘッダー -->
+    <header class="bg-white/10 backdrop-blur-md border-b border-white/10 sticky top-0 z-40">
+        <div class="max-w-5xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-white shadow-lg">
+                    <i class="fa-solid fa-carrot text-xl"></i>
+                </div>
+                <div>
+                    <h1 class="text-white font-extrabold text-lg sm:text-xl tracking-tight leading-none">VEGGIE CATCH</h1>
+                    <p class="text-indigo-200 text-xs mt-0.5">動き回る野菜をタップして高得点を目指そう！</p>
+                </div>
+            </div>
+
+            <!-- ユーザー認証エリア -->
+            <div id="auth-section" class="flex items-center gap-3">
+                <!-- ローディング表示 -->
+                <div id="auth-loading" class="text-indigo-200 text-sm flex items-center gap-2">
+                    <i class="fa-solid fa-circle-notch fa-spin"></i> 認証確認中...
+                </div>
+
+                <!-- 未ログイン時: Googleログインボタン -->
+                <button id="login-btn" class="hidden bg-white hover:bg-slate-50 text-slate-800 font-semibold py-2 px-4 rounded-xl shadow-md transition flex items-center gap-2.5 text-sm cursor-pointer active:scale-95">
+                    <svg class="w-4 h-4" viewBox="0 0 24 24">
+                        <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"/>
+                        <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"/>
+                        <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"/>
+                        <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"/>
+                    </svg>
+                    <span>Googleでログイン</span>
+                </button>
+
+                <!-- ログイン済み時: プロフィール & ログアウト -->
+                <div id="user-profile" class="hidden flex items-center gap-3 bg-white/10 px-3 py-1.5 rounded-xl border border-white/15">
+                    <img id="user-avatar" src="https://placehold.co/32x32/3b82f6/ffffff?text=U" alt="Avatar" class="w-7 h-7 rounded-full object-cover border border-white/40" onerror="this.src='https://placehold.co/32x32/3b82f6/ffffff?text=U'">
+                    <div class="hidden sm:block text-left">
+                        <p id="user-name" class="text-white text-xs font-bold leading-tight truncate max-w-[120px]">ゲスト</p>
+                        <p class="text-indigo-300 text-[10px]">ハイスコア記録有効</p>
+                    </div>
+                    <button id="logout-btn" title="ログアウト" class="text-indigo-200 hover:text-white p-1.5 rounded-lg hover:bg-white/10 transition cursor-pointer">
+                        <i class="fa-solid fa-right-from-bracket text-sm"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- メインコンテンツ -->
+    <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-6 sm:py-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- 左側: ゲームプレイエリア (7カラム) -->
+        <section class="lg:col-span-7 bg-white rounded-3xl shadow-2xl p-5 sm:p-7 flex flex-col items-center relative overflow-hidden">
+            
+            <!-- ステータスバー (残り時間・現在のスコア・自己ベスト) -->
+            <div class="w-full grid grid-cols-3 gap-2.5 sm:gap-3 mb-4 relative z-10">
+                <div class="bg-slate-50 border border-slate-100 rounded-2xl p-2.5 sm:p-3 text-center">
+                    <span class="text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider block">残り時間</span>
+                    <div class="text-xl sm:text-3xl font-black text-slate-800 mt-0.5 font-mono">
+                        <span id="timer-display">20.0</span><span class="text-xs sm:text-sm font-bold text-slate-400 ml-0.5">秒</span>
+                    </div>
+                </div>
+
+                <div class="bg-blue-50 border border-blue-100 rounded-2xl p-2.5 sm:p-3 text-center">
+                    <span class="text-[11px] sm:text-xs font-bold text-blue-500 uppercase tracking-wider block">スコア</span>
+                    <div id="score-display" class="text-xl sm:text-3xl font-black text-blue-600 mt-0.5 font-mono">0</div>
+                </div>
+
+                <div class="bg-amber-50 border border-amber-100 rounded-2xl p-2.5 sm:p-3 text-center">
+                    <span class="text-[11px] sm:text-xs font-bold text-amber-600 uppercase tracking-wider block">自己ベスト</span>
+                    <div id="personal-best-display" class="text-xl sm:text-3xl font-black text-amber-500 mt-0.5 font-mono">-</div>
+                </div>
+            </div>
+
+            <!-- 配点・出現率ルールガイド -->
+            <div class="w-full bg-slate-50 border border-slate-200/70 rounded-2xl px-3 py-2.5 mb-4 flex flex-col gap-1.5 text-[11px] sm:text-xs text-slate-600">
+                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-bold text-slate-500">通常:</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-rose-600"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>赤+10</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-emerald-600"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>緑+15</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-blue-600"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>青+20</span>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-bold text-slate-500">レア:</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-amber-700"><span class="w-2.5 h-2.5 rounded-full bg-amber-700"></span>銅+25</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-slate-500"><span class="w-2.5 h-2.5 rounded-full bg-slate-400"></span>銀+45</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-yellow-600"><span class="w-2.5 h-2.5 rounded-full bg-yellow-400"></span>金+50</span>
+                    </div>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pt-1 border-t border-slate-200/60">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-bold text-slate-500">腐敗:</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-stone-700"><span class="w-2.5 h-2.5 rounded-full bg-stone-700"></span>カブ-15</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-purple-700"><span class="w-2.5 h-2.5 rounded-full bg-purple-700"></span>レタス-20</span>
+                        <span class="inline-flex items-center gap-1 font-bold text-neutral-900"><span class="w-2.5 h-2.5 rounded-full bg-neutral-900"></span>スイカ-35</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span class="inline-flex items-center gap-1 font-bold text-orange-600"><span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span>タイマー+3秒</span>
+                        <span class="text-slate-400">|</span>
+                        <span class="text-slate-500 font-semibold">大×1/中×1.5/小×2</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 四角いゲームフィールド (野菜がランダムに動き回るエリア) -->
+            <div id="game-arena" class="relative w-full h-72 sm:h-80 bg-gradient-to-b from-slate-100 to-slate-200/80 border-2 border-slate-300 rounded-2xl overflow-hidden shadow-inner">
+                <!-- グリッド背景装飾 -->
+                <div class="absolute inset-0 opacity-25 pointer-events-none" style="background-image: radial-gradient(#94a3b8 1px, transparent 1px); background-size: 20px 20px;"></div>
+
+                <!-- スタート / 終了時のオーバーレイ -->
+                <div id="arena-overlay" class="absolute inset-0 bg-slate-900/60 backdrop-blur-[2px] flex flex-col items-center justify-center p-4 text-center z-20 transition-opacity">
+                    <div id="overlay-content" class="bg-white rounded-2xl p-5 sm:p-6 shadow-xl max-w-xs w-full">
+                        <div class="w-12 h-12 rounded-2xl bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto mb-3 text-2xl">
+                            <i class="fa-solid fa-seedling"></i>
+                        </div>
+                        <h3 id="overlay-title" class="font-black text-slate-800 text-lg">野菜キャッチチャレンジ</h3>
+                        <p id="overlay-desc" class="text-xs text-slate-500 mt-1 mb-4">枠内を動き回る野菜をタップしよう！小さい野菜や青い野菜は高得点！</p>
+                        <button id="start-game-btn" class="w-full bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white font-extrabold py-3 px-6 rounded-xl shadow-lg transition transform active:scale-95 cursor-pointer flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-play"></i> ゲームスタート
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- コントロールバー (サウンド切替 & リセット) -->
+            <div class="w-full flex items-center justify-between mt-4 pt-3 border-t border-slate-100 relative z-10">
+                <button id="sound-toggle-btn" class="text-slate-500 hover:text-slate-800 text-xs sm:text-sm font-semibold flex items-center gap-1.5 px-3 py-2 rounded-xl hover:bg-slate-100 transition cursor-pointer">
+                    <i id="sound-icon" class="fa-solid fa-volume-high text-blue-500"></i>
+                    <span id="sound-text">効果音 ON</span>
+                </button>
+
+                <button id="reset-btn" class="bg-slate-800 hover:bg-slate-700 text-white text-xs sm:text-sm font-bold px-4 py-2 rounded-xl shadow transition flex items-center gap-2 cursor-pointer active:scale-95">
+                    <i class="fa-solid fa-rotate-right"></i> リセット
+                </button>
+            </div>
+
+            <!-- 未ログイン時の案内バナー -->
+            <div id="guest-notice" class="mt-3 w-full bg-amber-50 border border-amber-200 rounded-2xl p-3 flex items-start gap-2.5 text-xs text-amber-800">
+                <i class="fa-solid fa-circle-info text-amber-500 text-sm mt-0.5"></i>
+                <div>
+                    <p class="font-bold">現在ゲストモードでプレイ中です</p>
+                    <p class="text-amber-700 mt-0.5">右上の「Googleでログイン」を行うと、ハイスコアが世界ランキングに保存されます！</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 右側: リアルタイム・ハイスコアランキング (5カラム) -->
+        <section class="lg:col-span-5 bg-white rounded-3xl shadow-2xl p-6 flex flex-col h-full max-h-[600px]">
+            <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center">
+                        <i class="fa-solid fa-trophy text-lg"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-extrabold text-slate-800 text-base sm:text-lg leading-tight">世界ランキング</h2>
+                        <p class="text-xs text-slate-400">リアルタイム更新 TOP 20</p>
+                    </div>
+                </div>
+                <span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full">
+                    <span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> LIVE
+                </span>
+            </div>
+
+            <!-- ランキングリストコンテナ -->
+            <div id="leaderboard-list" class="flex-1 overflow-y-auto mt-4 space-y-2.5 pr-1">
+                <!-- 初期ローディングスケルトン -->
+                <div class="text-center py-10 text-slate-400 text-sm">
+                    <i class="fa-solid fa-spinner fa-spin text-2xl mb-2 text-blue-500"></i>
+                    <p>ランキングデータを読み込み中...</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- フッター -->
+    <footer class="text-center py-4 text-indigo-300/60 text-xs">
+        <p>Powered by Firebase Authentication & Cloud Firestore | Hosted on GitHub Pages</p>
+    </footer>
+
+    <!-- Firebase SDK & アプリケーションロジック -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { 
+            getAuth, 
+            GoogleAuthProvider, 
+            signInWithPopup, 
+            signOut, 
+            onAuthStateChanged,
+            signInWithCustomToken,
+            signInAnonymously
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            collection, 
+            doc, 
+            setDoc, 
+            getDoc,
+            onSnapshot 
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==========================================
+        // 1. Firebase 初期設定 (ご提示いただいた設定を使用)
+        // ==========================================
+        const userFirebaseConfig = {
+            apiKey: "AIzaSyAfiWrnGP7SdROOzrc2RMEb6D0qjIBwaxo",
+            authDomain: "apuri-b2c15.firebaseapp.com",
+            projectId: "apuri-b2c15",
+            storageBucket: "apuri-b2c15.firebasestorage.app",
+            messagingSenderId: "922113459419",
+            appId: "1:922113459419:web:fb9b87a6ddf669ab60f8fe",
+            measurementId: "G-DPBJFRZSVZ"
+        };
+
+        // プレビュー環境用変数があればそちらを優先し、GitHub Pages等ではユーザー設定を使用
+        const firebaseConfig = typeof __firebase_config !== 'undefined' 
+            ? JSON.parse(__firebase_config) 
+            : userFirebaseConfig;
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'speed-click-game';
+
+        // Firebase 初期化
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const googleProvider = new GoogleAuthProvider();
+
+        // ==========================================
+        // 2. アプリケーション状態管理
+        // ==========================================
+        const GAME_DURATION = 10.0; // ゲーム制限時間（秒）
+        let currentUser = null;
+        let personalBest = 0;
+
+        let gameState = 'IDLE'; // 'IDLE' | 'PLAYING' | 'FINISHED'
+        let score = 0;
+        let timeLeft = GAME_DURATION;
+        let timerInterval = null;
+        let soundEnabled = true;
+        let synth = null;
+
+        // DOM要素の取得
+        const loginBtn = document.getElementById('login-btn');
+        const logoutBtn = document.getElementById('logout-btn');
+        const authLoading = document.getElementById('auth-loading');
+        const userProfile = document.getElementById('user-profile');
+        const userAvatar = document.getElementById('user-avatar');
+        const userName = document.getElementById('user-name');
+        const guestNotice = document.getElementById('guest-notice');
+
+        const timerDisplay = document.getElementById('timer-display');
+        const scoreDisplay = document.getElementById('score-display');
+        const personalBestDisplay = document.getElementById('personal-best-display');
+        const gameStatusBanner = document.getElementById('game-status-banner');
+        const mainClickBtn = document.getElementById('main-click-btn');
+        const btnIcon = document.getElementById('btn-icon');
+        const btnLabel = document.getElementById('btn-label');
+        const clickArea = document.getElementById('click-area');
+        const resetBtn = document.getElementById('reset-btn');
+        const soundToggleBtn = document.getElementById('sound-toggle-btn');
+        const soundIcon = document.getElementById('sound-icon');
+        const soundText = document.getElementById('sound-text');
+        const leaderboardList = document.getElementById('leaderboard-list');
+
+        // ==========================================
+        // 3. ユーティリティ関数 (トースト通知・効果音)
+        // ==========================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                error: 'bg-rose-600 text-white border-rose-500',
+                info: 'bg-slate-800 text-white border-slate-700',
+                record: 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
+            };
+
+            const icons = {
+                success: 'fa-circle-check',
+                error: 'fa-circle-exclamation',
+                info: 'fa-circle-info',
+                record: 'fa-crown'
+            };
+
+            toast.className = `${colors[type] || colors.info} border px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 text-xs sm:text-sm transition-all duration-300 transform translate-x-full opacity-0`;
+            toast.innerHTML = `<i class="fa-solid ${icons[type] || icons.info} text-base"></i><span>${escapeHTML(message)}</span>`;
+            
+            container.appendChild(toast);
+
+            // アニメーションイン
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-x-full', 'opacity-0');
+            });
+
+            // 3.5秒後に自動消去
+            setTimeout(() => {
+                toast.classList.add('translate-x-full', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function escapeHTML(str) {
+            if (!str) return '';
+            return str.replace(/[&<>"']/g, match => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[match]));
+        }
+
+        function playClickSound() {
+            if (!soundEnabled) return;
+            try {
+                if (!synth) {
+                    synth = new Tone.Synth({
+                        oscillator: { type: 'triangle' },
+                        envelope: { attack: 0.005, decay: 0.05, sustain: 0, release: 0.05 }
+                    }).toDestination();
+                    synth.volume.value = -10;
+                }
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                // スコアに応じて少しずつ音程を上げる
+                const pitch = Math.min(260 + score * 4, 880);
+                synth.triggerAttackRelease(pitch, '32n');
+            } catch (e) {
+                // 音声再生エラーは無視
+            }
+        }
+
+        function playFinishSound() {
+            if (!soundEnabled) return;
+            try {
+                if (!synth) return;
+                const now = Tone.now();
+                synth.triggerAttackRelease('C5', '16n', now);
+                synth.triggerAttackRelease('E5', '16n', now + 0.1);
+                synth.triggerAttackRelease('G5', '8n', now + 0.2);
+            } catch (e) {}
+        }
+
+        // ==========================================
+        // 4. Firebase 認証処理 (Googleログイン)
+        // ==========================================
+        async function initAuth() {
+            try {
+                // プレビュー環境のカスタムトークンがある場合のみ自動認証
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                }
+            } catch (error) {
+                console.error("初期トークン認証エラー:", error);
+            }
+
+            // 認証状態の監視
+            onAuthStateChanged(auth, async (user) => {
+                authLoading.classList.add('hidden');
+                currentUser = user;
+
+                if (user && !user.isAnonymous) {
+                    // Googleアカウント等でログイン済み
+                    loginBtn.classList.add('hidden');
+                    userProfile.classList.remove('hidden');
+                    guestNotice.classList.add('hidden');
+
+                    userName.textContent = user.displayName || 'プレイヤー';
+                    if (user.photoURL) {
+                        userAvatar.src = user.photoURL;
+                    }
+
+                    // ユーザーの自己ベストをFirestoreから取得
+                    await fetchUserBestScore(user.uid);
+                } else {
+                    // 未ログイン（または匿名）
+                    loginBtn.classList.remove('hidden');
+                    userProfile.classList.add('hidden');
+                    guestNotice.classList.remove('hidden');
+                    personalBest = 0;
+                    personalBestDisplay.textContent = '-';
+                }
+
+                // ランキング監視を開始（認証状態確定後）
+                subscribeLeaderboard();
+            });
+        }
+
+        // Googleログインボタンのクリックイベント
+        loginBtn.addEventListener('click', async () => {
+            try {
+                const result = await signInWithPopup(auth, googleProvider);
+                showToast(`ようこそ、${result.user.displayName}さん！`, 'success');
+            } catch (error) {
+                console.error("Googleログインエラー:", error);
+                if (error.code === 'auth/unauthorized-domain') {
+                    showToast('エラー: Firebaseコンソールで公開ドメインを「承認済みドメイン」に追加してください。', 'error');
+                } else if (error.code !== 'auth/popup-closed-by-user') {
+                    showToast('ログインに失敗しました: ' + error.message, 'error');
+                }
+            }
+        });
+
+        // ログアウトボタンのクリックイベント
+        logoutBtn.addEventListener('click', async () => {
+            try {
+                await signOut(auth);
+                showToast('ログアウトしました', 'info');
+            } catch (error) {
+                console.error("ログアウトエラー:", error);
+                showToast('ログアウトに失敗しました', 'error');
+            }
+        });
+
+        // ==========================================
+        // 5. Firestore データベース処理 (ハイスコア保存 & 取得)
+        // ==========================================
+        // ルール準拠の公開コレクションパス: /artifacts/{appId}/public/data/highscores
+        function getHighscoresCollectionRef() {
+            return collection(db, 'artifacts', appId, 'public', 'data', 'highscores');
+        }
+
+        function getUserScoreDocRef(uid) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'highscores', uid);
+        }
+
+        // ログインユーザーの自己ベスト取得
+        async function fetchUserBestScore(uid) {
+            try {
+                const docSnap = await getDoc(getUserScoreDocRef(uid));
+                if (docSnap.exists()) {
+                    personalBest = docSnap.data().score || 0;
+                    personalBestDisplay.textContent = personalBest;
+                } else {
+                    personalBest = 0;
+                    personalBestDisplay.textContent = '0';
+                }
+            } catch (error) {
+                console.error("自己ベスト取得エラー:", error);
+            }
+        }
+
+        // ハイスコアの保存・更新
+        async function saveHighScore(newScore) {
+            // 未ログイン（または匿名）の場合は保存しない
+            if (!currentUser || currentUser.isAnonymous) {
+                return;
+            }
+
+            if (newScore <= personalBest) {
+                return; // 自己ベスト未更新
+            }
+
+            personalBest = newScore;
+            personalBestDisplay.textContent = personalBest;
+
+            try {
+                await setDoc(getUserScoreDocRef(currentUser.uid), {
+                    uid: currentUser.uid,
+                    displayName: currentUser.displayName || '名無しプレイヤー',
+                    photoURL: currentUser.photoURL || '',
+                    score: newScore,
+                    updatedAt: Date.now()
+                }, { merge: true });
+
+                showToast(`🎉 自己ベスト更新！ (${newScore}回) ランキングに記録しました！`, 'record');
+            } catch (error) {
+                console.error("スコア保存エラー:", error);
+                showToast('スコアの保存に失敗しました。Firestoreのセキュリティルールを確認してください。', 'error');
+            }
+        }
+
+        // ランキングのリアルタイム購読 (複合クエリを使わずJS側でソート)
+        let unsubscribeRanking = null;
+        function subscribeLeaderboard() {
+            if (unsubscribeRanking) return; // 二重購読防止
+
+            const colRef = getHighscoresCollectionRef();
+            unsubscribeRanking = onSnapshot(colRef, (snapshot) => {
+                const scores = [];
+                snapshot.forEach((doc) => {
+                    scores.push(doc.data());
+                });
+
+                // スコア降順、同点なら更新日時昇順でソート
+                scores.sort((a, b) => {
+                    if (b.score !== a.score) return b.score - a.score;
+                    return (a.updatedAt || 0) - (b.updatedAt || 0);
+                });
+
+                renderLeaderboard(scores.slice(0, 20));
+            }, (error) => {
+                console.error("ランキング取得エラー:", error);
+                leaderboardList.innerHTML = `
+                    <div class="text-center py-8 px-4 text-rose-500 text-xs sm:text-sm bg-rose-50 rounded-2xl">
+                        <i class="fa-solid fa-triangle-exclamation text-xl mb-2"></i>
+                        <p class="font-bold">ランキングの読み込みに失敗しました</p>
+                        <p class="mt-1 text-rose-400">Firestoreのルール設定またはネットワークを確認してください。</p>
+                    </div>
+                `;
+            });
+        }
+
+        // ランキングのUI描画
+        function renderLeaderboard(scores) {
+            if (scores.length === 0) {
+                leaderboardList.innerHTML = `
+                    <div class="text-center py-12 text-slate-400 text-sm">
+                        <i class="fa-solid fa-medal text-3xl mb-2 text-slate-300"></i>
+                        <p>まだ記録がありません。</p>
+                        <p class="text-xs mt-1">ログインして最初のチャンピオンになろう！</p>
+                    </div>
+                `;
+                return;
+            }
+
+            leaderboardList.innerHTML = scores.map((item, index) => {
+                const rank = index + 1;
+                const isMe = currentUser && item.uid === currentUser.uid;
+                
+                // 1〜3位のメダル装飾
+                let rankBadge = `<span class="w-7 h-7 rounded-full bg-slate-100 text-slate-600 font-bold text-xs flex items-center justify-center">${rank}</span>`;
+                if (rank === 1) {
+                    rankBadge = `<span class="w-7 h-7 rounded-full bg-amber-400 text-white font-black text-xs flex items-center justify-center shadow-sm"><i class="fa-solid fa-crown"></i></span>`;
+                } else if (rank === 2) {
+                    rankBadge = `<span class="w-7 h-7 rounded-full bg-slate-300 text-slate-800 font-black text-xs flex items-center justify-center">2</span>`;
+                } else if (rank === 3) {
+                    rankBadge = `<span class="w-7 h-7 rounded-full bg-amber-600/80 text-white font-black text-xs flex items-center justify-center">3</span>`;
+                }
+
+                const avatarUrl = item.photoURL || `https://placehold.co/36x36/6366f1/ffffff?text=${encodeURIComponent((item.displayName || 'U')[0])}`;
+                const cps = (item.score / GAME_DURATION).toFixed(1);
+
+                return `
+                    <div class="flex items-center justify-between p-2.5 rounded-2xl border transition ${isMe ? 'bg-blue-50/80 border-blue-200 shadow-sm' : 'bg-slate-50/60 border-slate-100 hover:bg-slate-50'}">
+                        <div class="flex items-center gap-3 min-w-0">
+                            ${rankBadge}
+                            <img src="${escapeHTML(avatarUrl)}" alt="" class="w-8 h-8 rounded-full object-cover border border-white shadow-sm shrink-0" onerror="this.src='https://placehold.co/36x36/6366f1/ffffff?text=U'">
+                            <div class="truncate">
+                                <div class="flex items-center gap-1.5">
+                                    <p class="font-bold text-slate-800 text-xs sm:text-sm truncate">${escapeHTML(item.displayName)}</p>
+                                    ${isMe ? '<span class="text-[10px] font-bold bg-blue-600 text-white px-1.5 py-0.2 rounded">あなた</span>' : ''}
+                                </div>
+                                <p class="text-[11px] text-slate-400">ハイスコア記録</p>
+                            </div>
+                        </div>
+                        <div class="text-right shrink-0 ml-2">
+                            <span class="font-black text-base sm:text-lg text-slate-800 font-mono">${item.score}</span>
+                            <span class="text-[10px] font-bold text-slate-400 ml-0.5">点</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 6. 野菜キャッチゲームのメインロジック
+        // ==========================================
+        const GAME_TIME_LIMIT = 20.0; // 制限時間 20秒
+        const MAX_ACTIVE_VEGGIES = 7; // 同時に枠内に存在するアイコンの最大数
+
+        // 全アイテム定義（重み付き出現率：通常100 / レア50 / 腐った野菜80 / タイマー20 = 合計250）
+        // 中心のアイコンはすべて白色(text-white)で統一
+        const VEGGIE_TYPES = [
+            // --- 通常野菜 (出現率合計: 100) ---
+            {
+                id: 'red',
+                name: '赤野菜',
+                category: 'normal',
+                weight: 60,
+                basePoints: 10,
+                bgClass: 'bg-rose-500 border-rose-300 shadow-rose-500/40',
+                textClass: 'text-rose-600',
+                icons: ['fa-apple-whole', 'fa-pepper-hot']
+            },
+            {
+                id: 'green',
+                name: '緑野菜',
+                category: 'normal',
+                weight: 30,
+                basePoints: 15,
+                bgClass: 'bg-emerald-500 border-emerald-300 shadow-emerald-500/40',
+                textClass: 'text-emerald-600',
+                icons: ['fa-seedling', 'fa-leaf']
+            },
+            {
+                id: 'blue',
+                name: '青野菜',
+                category: 'normal',
+                weight: 10,
+                basePoints: 20,
+                bgClass: 'bg-blue-600 border-blue-300 shadow-blue-500/40',
+                textClass: 'text-blue-600',
+                icons: ['fa-carrot', 'fa-lemon']
+            },
+
+            // --- 高得点レア野菜 (出現率合計: 50) ---
+            {
+                id: 'copper',
+                name: '銅野菜',
+                category: 'rare',
+                weight: 25,
+                basePoints: 25,
+                bgClass: 'bg-amber-700 border-amber-400 shadow-amber-700/40',
+                textClass: 'text-amber-700',
+                icons: ['fa-carrot', 'fa-apple-whole']
+            },
+            {
+                id: 'silver',
+                name: '銀野菜',
+                category: 'rare',
+                weight: 15,
+                basePoints: 45,
+                bgClass: 'bg-slate-400 border-white shadow-slate-400/50',
+                textClass: 'text-slate-600',
+                icons: ['fa-seedling', 'fa-pepper-hot']
+            },
+            {
+                id: 'gold',
+                name: '金野菜',
+                category: 'rare',
+                weight: 10,
+                basePoints: 50,
+                bgClass: 'bg-yellow-400 border-yellow-100 shadow-yellow-400/60',
+                textClass: 'text-yellow-600',
+                icons: ['fa-carrot', 'fa-apple-whole']
+            },
+
+            // --- 腐った野菜・マイナス要素 (出現率合計: 80) ---
+            {
+                id: 'rotten_turnip',
+                name: '腐ったカブ',
+                category: 'rotten',
+                weight: 45,
+                basePoints: -15,
+                bgClass: 'bg-amber-950 border-amber-800 shadow-amber-950/40', // 茶色
+                textClass: 'text-amber-900',
+                icons: ['fa-seedling']
+            },
+            {
+                id: 'bitten_lettuce',
+                name: 'かじられたレタス',
+                category: 'rotten',
+                weight: 25,
+                basePoints: -20,
+                bgClass: 'bg-purple-700 border-purple-400 shadow-purple-700/40', // 紫色
+                textClass: 'text-purple-700',
+                icons: ['fa-leaf']
+            },
+            {
+                id: 'bitten_watermelon',
+                name: 'かじられたスイカ',
+                category: 'rotten',
+                weight: 10,
+                basePoints: -35,
+                bgClass: 'bg-neutral-900 border-neutral-600 shadow-black/50', // 黒色
+                textClass: 'text-neutral-900',
+                icons: ['fa-apple-whole']
+            },
+
+            // --- タイマーアイテム (出現率: 20) ---
+            {
+                id: 'timer',
+                name: 'タイマー',
+                category: 'timer',
+                weight: 20,
+                basePoints: 0,
+                bonusTime: 3.0, // +3秒
+                bgClass: 'bg-orange-500 border-orange-200 shadow-orange-500/50', // オレンジ色
+                textClass: 'text-orange-500',
+                icons: ['fa-stopwatch']
+            }
+        ];
+
+        // サイズの設定（大きさによって得点倍率と移動速度が変化）
+        const VEGGIE_SIZES = [
+            { id: 'large',  label: '大', px: 64, iconSize: 'text-3xl', multiplier: 1.0, speedMultiplier: 0.8 },
+            { id: 'medium', label: '中', px: 48, iconSize: 'text-xl',  multiplier: 1.5, speedMultiplier: 1.1 },
+            { id: 'small',  label: '小', px: 36, iconSize: 'text-base', multiplier: 2.0, speedMultiplier: 1.4 }
+        ];
+
+        // DOM要素（ゲームフィールド関連）
+        const gameArena = document.getElementById('game-arena');
+        const arenaOverlay = document.getElementById('arena-overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startGameBtn = document.getElementById('start-game-btn');
+
+        let activeVeggies = []; // 画面上のアイコンオブジェクト配列
+        let animationFrameId = null;
+        let spawnIntervalId = null;
+        let lastFrameTime = 0;
+        let gameStartTime = 0;
+        let totalBonusTime = 0;
+
+        // 初期タイマー表示を20.0秒に設定
+        timerDisplay.textContent = GAME_TIME_LIMIT.toFixed(1);
+
+        // 重み付き出現確率に基づいてアイテムタイプを選択
+        function pickRandomVeggieType() {
+            const totalWeight = VEGGIE_TYPES.reduce((sum, item) => sum + item.weight, 0);
+            const rand = Math.random() * totalWeight;
+            let cumulative = 0;
+            for (const item of VEGGIE_TYPES) {
+                cumulative += item.weight;
+                if (rand < cumulative) {
+                    return item;
+                }
+            }
+            return VEGGIE_TYPES[0];
+        }
+
+        // サイズをランダムに選択
+        function pickRandomSize() {
+            const rand = Math.random();
+            if (rand < 0.35) return VEGGIE_SIZES[0]; // 大 35%
+            if (rand < 0.75) return VEGGIE_SIZES[1]; // 中 40%
+            return VEGGIE_SIZES[2];                   // 小 25%
+        }
+
+        // 得点・時間ポップアップエフェクト
+        function spawnFloatingLabel(x, y, labelText, textClass) {
+            const plus = document.createElement('span');
+            plus.textContent = labelText;
+            plus.className = `floating-plus text-lg sm:text-xl ${textClass}`;
+            plus.style.left = `${x}px`;
+            plus.style.top = `${y}px`;
+            gameArena.appendChild(plus);
+
+            setTimeout(() => plus.remove(), 650);
+        }
+
+        // アイコンを1つ生成して枠内に配置
+        function spawnVeggie() {
+            if (gameState !== 'PLAYING') return;
+            if (activeVeggies.length >= MAX_ACTIVE_VEGGIES) return;
+
+            const typeDef = pickRandomVeggieType();
+            const sizeDef = pickRandomSize();
+            const iconName = typeDef.icons[Math.floor(Math.random() * typeDef.icons.length)];
+
+            // 得点の計算（プラス野菜のみサイズ倍率を適用、マイナス野菜は固定値）
+            let points = 0;
+            if (typeDef.category === 'normal' || typeDef.category === 'rare') {
+                points = Math.ceil(typeDef.basePoints * sizeDef.multiplier);
+            } else if (typeDef.category === 'rotten') {
+                points = typeDef.basePoints;
+            }
+
+            const arenaWidth = gameArena.clientWidth;
+            const arenaHeight = gameArena.clientHeight;
+            const maxX = Math.max(0, arenaWidth - sizeDef.px);
+            const maxY = Math.max(0, arenaHeight - sizeDef.px);
+
+            const x = Math.random() * maxX;
+            const y = Math.random() * maxY;
+
+            // ランダムな移動方向と速度 (px/秒)
+            const angle = Math.random() * Math.PI * 2;
+            const baseSpeed = 95 + Math.random() * 75;
+            const speed = baseSpeed * sizeDef.speedMultiplier;
+            const vx = Math.cos(angle) * speed;
+            const vy = Math.sin(angle) * speed;
+
+            const el = document.createElement('button');
+            el.type = 'button';
+            // 背景色は指定色、中心のアイコンは白色(text-white)
+            el.className = `veggie-target border-2 text-white shadow-lg ${typeDef.bgClass}`;
+            el.style.width = `${sizeDef.px}px`;
+            el.style.height = `${sizeDef.px}px`;
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            el.innerHTML = `<i class="fa-solid ${iconName} text-white ${sizeDef.iconSize} drop-shadow"></i>`;
+
+            const veggieObj = {
+                id: crypto.randomUUID(),
+                el,
+                typeDef,
+                x,
+                y,
+                vx,
+                vy,
+                size: sizeDef.px,
+                points,
+                createdAt: performance.now(),
+                lifeTime: 3200 + Math.random() * 1500
+            };
+
+            // タップ・クリック時の処理
+            el.addEventListener('pointerdown', (e) => {
+                e.stopPropagation();
+                if (gameState !== 'PLAYING') return;
+
+                const centerX = veggieObj.x + veggieObj.size / 2;
+                const centerY = veggieObj.y + veggieObj.size / 2;
+
+                if (typeDef.category === 'timer') {
+                    // タイマーアイテム：残り時間を延長
+                    totalBonusTime += typeDef.bonusTime;
+                    playTimerSound();
+                    spawnFloatingLabel(centerX, centerY, `+${typeDef.bonusTime.toFixed(0)}秒!`, typeDef.textClass);
+                } else if (typeDef.category === 'rotten') {
+                    // 腐った野菜：マイナス得点（0点未満にはしない）
+                    score = Math.max(0, score + veggieObj.points);
+                    scoreDisplay.textContent = score;
+                    playBadSound();
+                    spawnFloatingLabel(centerX, centerY, `${veggieObj.points}`, typeDef.textClass);
+                } else {
+                    // 通常・レア野菜：プラス得点
+                    score += veggieObj.points;
+                    scoreDisplay.textContent = score;
+                    playVeggieSound(veggieObj.points);
+                    spawnFloatingLabel(centerX, centerY, `+${veggieObj.points}`, typeDef.textClass);
+                }
+
+                // アイコンを削除し、新しいアイコンを補充
+                removeVeggie(veggieObj.id);
+                spawnVeggie();
+            });
+
+            gameArena.appendChild(el);
+            activeVeggies.push(veggieObj);
+        }
+
+        function removeVeggie(id) {
+            const idx = activeVeggies.findIndex(v => v.id === id);
+            if (idx !== -1) {
+                activeVeggies[idx].el.remove();
+                activeVeggies.splice(idx, 1);
+            }
+        }
+
+        function clearAllVeggies() {
+            activeVeggies.forEach(v => v.el.remove());
+            activeVeggies = [];
+        }
+
+        // フレームごとの移動・壁反射・寿命チェックループ
+        function updateVeggiesLoop(now) {
+            if (gameState !== 'PLAYING') return;
+            if (!lastFrameTime) lastFrameTime = now;
+            const dt = (now - lastFrameTime) / 1000;
+            lastFrameTime = now;
+
+            const arenaWidth = gameArena.clientWidth;
+            const arenaHeight = gameArena.clientHeight;
+
+            for (let i = activeVeggies.length - 1; i >= 0; i--) {
+                const v = activeVeggies[i];
+
+                // 一定時間経過で自然に消滅
+                if (now - v.createdAt > v.lifeTime) {
+                    v.el.remove();
+                    activeVeggies.splice(i, 1);
+                    continue;
+                }
+
+                // 座標更新
+                v.x += v.vx * dt;
+                v.y += v.vy * dt;
+
+                const maxX = Math.max(0, arenaWidth - v.size);
+                const maxY = Math.max(0, arenaHeight - v.size);
+
+                // 枠の端で跳ね返り
+                if (v.x <= 0) {
+                    v.x = 0;
+                    v.vx = Math.abs(v.vx);
+                } else if (v.x >= maxX) {
+                    v.x = maxX;
+                    v.vx = -Math.abs(v.vx);
+                }
+
+                if (v.y <= 0) {
+                    v.y = 0;
+                    v.vy = Math.abs(v.vy);
+                } else if (v.y >= maxY) {
+                    v.y = maxY;
+                    v.vy = -Math.abs(v.vy);
+                }
+
+                v.el.style.left = `${v.x}px`;
+                v.el.style.top = `${v.y}px`;
+            }
+
+            animationFrameId = requestAnimationFrame(updateVeggiesLoop);
+        }
+
+        function ensureSynth() {
+            if (!synth) {
+                synth = new Tone.Synth({
+                    oscillator: { type: 'triangle' },
+                    envelope: { attack: 0.005, decay: 0.08, sustain: 0, release: 0.08 }
+                }).toDestination();
+                synth.volume.value = -10;
+            }
+            if (Tone.context.state !== 'running') {
+                Tone.start();
+            }
+        }
+
+        function playVeggieSound(points) {
+            if (!soundEnabled) return;
+            try {
+                ensureSynth();
+                const pitch = points >= 45 ? 'C6' : points >= 25 ? 'A5' : points >= 20 ? 'G5' : 'E5';
+                synth.triggerAttackRelease(pitch, '32n');
+            } catch (e) {}
+        }
+
+        function playBadSound() {
+            if (!soundEnabled) return;
+            try {
+                ensureSynth();
+                synth.triggerAttackRelease('C3', '16n');
+            } catch (e) {}
+        }
+
+        function playTimerSound() {
+            if (!soundEnabled) return;
+            try {
+                ensureSynth();
+                const now = Tone.now();
+                synth.triggerAttackRelease('E5', '32n', now);
+                synth.triggerAttackRelease('B5', '16n', now + 0.06);
+            } catch (e) {}
+        }
+
+        function startGame() {
+            clearInterval(timerInterval);
+            clearInterval(spawnIntervalId);
+            cancelAnimationFrame(animationFrameId);
+            clearAllVeggies();
+
+            gameState = 'PLAYING';
+            score = 0;
+            totalBonusTime = 0;
+            timeLeft = GAME_TIME_LIMIT;
+            lastFrameTime = performance.now();
+
+            scoreDisplay.textContent = '0';
+            timerDisplay.textContent = GAME_TIME_LIMIT.toFixed(1);
+            arenaOverlay.classList.add('hidden');
+
+            // 初期配置として複数個のアイコンを出現させる
+            for (let i = 0; i < 4; i++) {
+                spawnVeggie();
+            }
+
+            // 定期的に新しいアイコンを補充
+            spawnIntervalId = setInterval(() => {
+                if (gameState === 'PLAYING') {
+                    spawnVeggie();
+                }
+            }, 650);
+
+            // 移動アニメーションループ開始
+            animationFrameId = requestAnimationFrame(updateVeggiesLoop);
+
+            // カウントダウンタイマー開始（ボーナス時間を考慮）
+            gameStartTime = performance.now();
+            timerInterval = setInterval(() => {
+                const elapsed = (performance.now() - gameStartTime) / 1000;
+                timeLeft = Math.max(0, GAME_TIME_LIMIT + totalBonusTime - elapsed);
+                timerDisplay.textContent = timeLeft.toFixed(1);
+
+                if (timeLeft <= 0) {
+                    finishGame();
+                }
+            }, 50);
+        }
+
+        function finishGame() {
+            clearInterval(timerInterval);
+            clearInterval(spawnIntervalId);
+            cancelAnimationFrame(animationFrameId);
+            clearAllVeggies();
+
+            gameState = 'FINISHED';
+            timeLeft = 0;
+            timerDisplay.textContent = '0.0';
+
+            playFinishSound();
+
+            // 結果オーバーレイを表示
+            overlayTitle.textContent = `タイムアップ！ ${score} 点`;
+            overlayDesc.textContent = currentUser && !currentUser.isAnonymous
+                ? 'ハイスコアの場合はランキングに自動記録されます！'
+                : 'ログインすると世界ランキングに記録できます！';
+            startGameBtn.innerHTML = '<i class="fa-solid fa-rotate-right"></i> もう一度プレイ';
+            arenaOverlay.classList.remove('hidden');
+
+            // ハイスコア保存処理
+            saveHighScore(score);
+        }
+
+        function resetGame() {
+            clearInterval(timerInterval);
+            clearInterval(spawnIntervalId);
+            cancelAnimationFrame(animationFrameId);
+            clearAllVeggies();
+
+            gameState = 'IDLE';
+            score = 0;
+            totalBonusTime = 0;
+            timeLeft = GAME_TIME_LIMIT;
+
+            scoreDisplay.textContent = '0';
+            timerDisplay.textContent = GAME_TIME_LIMIT.toFixed(1);
+
+            overlayTitle.textContent = '野菜キャッチチャレンジ';
+            overlayDesc.textContent = '枠内を動き回る野菜をタップしよう！レア野菜やタイマーも狙おう！';
+            startGameBtn.innerHTML = '<i class="fa-solid fa-play"></i> ゲームスタート';
+            arenaOverlay.classList.remove('hidden');
+        }
+
+        // イベントリスナー登録
+        startGameBtn.addEventListener('click', startGame);
+        resetBtn.addEventListener('click', resetGame);
+
+        soundToggleBtn.addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            if (soundEnabled) {
+                soundIcon.className = 'fa-solid fa-volume-high text-blue-500';
+                soundText.textContent = '効果音 ON';
+            } else {
+                soundIcon.className = 'fa-solid fa-volume-xmark text-slate-400';
+                soundText.textContent = '効果音 OFF';
+            }
+        });
+
+        // アプリ起動時の認証初期化
+        initAuth();
+    </script>
+</body>
+</html>
